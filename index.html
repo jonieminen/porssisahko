@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pörssisähkö nyt</title>
+<meta name="description" content="Pörssisähkön hinta Suomessa tänään ja huomenna, 15 minuutin tai tunnin tarkkuudella.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#e9eaec,#141517);--card:light-dark(#fff,#1d1f22);--ink:light-dark(#111214,#eceef0);
+--mute:light-dark(#5d6168,#9a9fa6);--line:light-dark(#d4d6da,#2c2f33);--bar:light-dark(#2a2c30,#c9ccd1);
+--past:light-dark(#b9bcc2,#45484d);--acc:#ff4f00;--neg:light-dark(#2f6fd6,#6ea2ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:24px clamp(16px,4vw,40px) 48px}
+header{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:end;justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:600;margin:0}
+h2{font-size:20px;font-weight:600;margin:0}
+.sub{color:var(--mute);margin:6px 0 0;font-size:15px}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
+.seg button{font:inherit;font-weight:500;min-height:44px;padding:0 18px;border:0;border-radius:9px;background:none;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.now{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));gap:12px;margin-bottom:24px}
+.tile{background:var(--card);border-radius:16px;padding:18px 20px}
+.tile p{margin:0;color:var(--mute);font-size:14px}
+.big{font-size:clamp(44px,7vw,72px);font-weight:600;line-height:1;margin:8px 0 6px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.big small,.mid small{font-size:.32em;font-weight:500;color:var(--mute);letter-spacing:0;margin-left:6px}
+.mid{font-size:30px;font-weight:600;line-height:1.1;margin:8px 0 4px;font-variant-numeric:tabular-nums}
+.mid small{font-size:.5em}
+.hero .big{color:var(--acc)}
+.day{background:var(--card);border-radius:16px;padding:20px;margin-bottom:16px}
+.dayhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 20px;align-items:baseline;margin-bottom:12px}
+.stats{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+.stats b{color:var(--ink);font-weight:600}
+.chart{position:relative;width:100%;height:260px}
+.chart svg{display:block;width:100%;height:100%;overflow:visible}
+.chart text{fill:var(--mute);font:12px Geist,system-ui,sans-serif}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:8px;padding:6px 10px;font-size:14px;white-space:nowrap;transform:translate(-50%,-100%);opacity:0;transition:opacity .1s;font-variant-numeric:tabular-nums}
+.empty{padding:40px 8px;text-align:center;color:var(--mute)}
+details{margin-top:12px}
+summary{cursor:pointer;color:var(--mute);font-size:14px;min-height:44px;display:flex;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:2px 16px;font-size:14px;font-variant-numeric:tabular-nums;padding-top:6px}
+.grid div{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--line)}
+.grid .cur{color:var(--acc);font-weight:600}
+.grid .past{color:var(--mute)}
+footer{color:var(--mute);font-size:13px;margin-top:24px}
+footer a{color:inherit}
+.err{background:var(--card);border-left:4px solid var(--acc);padding:14px 18px;border-radius:12px;margin-bottom:16px}
+@media(max-width:760px){.now{grid-template-columns:repeat(3,minmax(0,1fr))}.hero{grid-column:1/-1}.mid{font-size:22px}.chart{height:220px}}
+@media(prefers-reduced-motion:reduce){.tip{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>Pörssisähkö nyt</h1>
+    <p class="sub" id="sub">Suomen spot-hinta, sis. ALV:n · c/kWh</p>
+  </div>
+  <div class="seg" role="group" aria-label="Resoluutio">
+    <button id="r15" aria-pressed="true">15 min</button>
+    <button id="r60" aria-pressed="false">1 tunti</button>
+  </div>
+</header>
+
+<div id="err" class="err" hidden></div>
+
+<section class="now" aria-label="Hinta nyt">
+  <div class="tile hero"><p id="nowLabel">Hinta nyt</p><div class="big" id="nowPrice">–</div><p id="nowNext">Ladataan hintoja…</p></div>
+  <div class="tile"><p>Tänään halvin</p><div class="mid" id="tMin">–</div><p id="tMinAt"></p></div>
+  <div class="tile"><p>Tänään keskihinta</p><div class="mid" id="tAvg">–</div><p>koko vuorokausi</p></div>
+  <div class="tile"><p>Tänään kallein</p><div class="mid" id="tMax">–</div><p id="tMaxAt"></p></div>
+</section>
+
+<section class="day" id="today"></section>
+<section class="day" id="tomorrow"></section>
+
+<footer>
+  Hinnat: <a href="https://porssisahko.net" rel="noopener">porssisahko.net</a> (Nord Pool day-ahead), varalla <a href="https://spot-hinta.fi" rel="noopener">spot-hinta.fi</a>, haettu palvelimella 10 minuutin välein.
+  Hinnat sisältävät arvonlisäveron, eivät siirtoa eivätkä myyjän marginaalia. Tuntihinta on vartin hintojen keskiarvo. Ajat Suomen aikaa.
+  <span id="updated"></span>
+</footer>
+</main>
+
+<script>
+{
+const TZ = 'Europe/Helsinki';
+// data.json is written next to this page by a scheduled job (the price APIs don't allow direct browser calls)
+const SRC = [
+  {url:'data.json',
+   parse:j=>j.prices.map(p=>({t:Date.parse(p.t),p:+p.p}))},
+  {url:'https://api.porssisahko.net/v2/latest-prices.json',
+   parse:j=>j.prices.map(p=>({t:Date.parse(p.startDate),p:+p.price}))},
+  {url:'https://api.spot-hinta.fi/TodayAndDayForward?region=FI&priceResolution=15',
+   parse:j=>j.map(p=>({t:Date.parse(p.DateTime),p:p.PriceWithTax*100}))}
+];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const partsFmt = new Intl.DateTimeFormat('fi-FI',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function hk(t){const o={};for(const x of partsFmt.formatToParts(t))o[x.type]=x.value;return o}
+const dayKey = t => {const o=hk(t);return `${o.year}-${o.month}-${o.day}`};
+const hm = t => {const o=hk(t);return `${o.hour}.${o.minute}`};
+const dayName = t => new Intl.DateTimeFormat('fi-FI',{timeZone:TZ,weekday:'long',day:'numeric',month:'numeric'}).format(t);
+const fmt = v => v.toLocaleString('fi-FI',{minimumFractionDigits:2,maximumFractionDigits:2});
+const unit = '<small>c/kWh</small>';
+
+let res = 15, raw = [], lastFetch = 0, lastDay = dayKey(Date.now());
+try{ if(localStorage.getItem('res')==='60') res=60 }catch(e){}
+
+async function load(){
+  lastFetch = Date.now();
+  let err;
+  for(const s of SRC){
+    try{
+      const r = await fetch(s.url,{cache:'no-store'});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      const d = s.parse(await r.json()).filter(x=>isFinite(x.t)&&isFinite(x.p)).sort((a,b)=>a.t-b.t);
+      if(!d.length) throw new Error('tyhjä vastaus');
+      raw = d; $('err').hidden = true;
+      $('updated').textContent = ' Päivitetty '+hm(Date.now())+'.';
+      render(); return;
+    }catch(e){ err = e }
+  }
+  $('err').hidden = false;
+  $('err').textContent = 'Hintojen haku epäonnistui ('+err.message+'). Yritetään uudelleen hetken päästä.';
+  render();
+}
+
+// 15 min -> slots of 15 min; 60 -> average per hour (Finland's UTC offset is whole hours)
+function slots(){
+  // infer slot length from data (older data may be hourly)
+  const step = raw.length>1 ? Math.min(...raw.slice(1).map((x,i)=>x.t-raw[i].t).filter(d=>d>0)) : 9e5;
+  const base = raw.map(x=>({t:x.t,e:x.t+step,p:x.p}));
+  if(res===15 || step>=36e5) return base;
+  const m = new Map();
+  for(const x of base){const h=Math.floor(x.t/36e5)*36e5;(m.get(h)||m.set(h,[]).get(h)).push(x.p)}
+  return [...m].map(([t,a])=>({t,e:t+36e5,p:a.reduce((s,v)=>s+v,0)/a.length}));
+}
+
+function stats(a){
+  let mn=a[0],mx=a[0],s=0;
+  for(const x of a){if(x.p<mn.p)mn=x;if(x.p>mx.p)mx=x;s+=x.p}
+  return {mn,mx,avg:s/a.length};
+}
+
+function render(){
+  const now = Date.now(), today = dayKey(now);
+  const tomKey = dayKey(Date.parse(today+'T12:00:00Z')+864e5);
+  const all = slots();
+  const byDay = d => all.filter(x=>dayKey(x.t)===d);
+  const td = byDay(today), tm = byDay(tomKey);
+  const cur = all.find(x=>x.t<=now && now<x.e);
+  const next = cur && all.find(x=>x.t===cur.e);
+
+  $('nowLabel').textContent = cur ? `Hinta nyt ${hm(cur.t)}–${hm(cur.e)}` : 'Hinta nyt';
+  $('nowPrice').innerHTML = cur ? fmt(cur.p)+unit : '–';
+  $('nowNext').textContent = !raw.length ? 'Ladataan hintoja…' : next ? `Seuraava ${hm(next.t)}: ${fmt(next.p)} c/kWh` : '';
+  if(td.length){
+    const s = stats(td);
+    $('tMin').innerHTML = fmt(s.mn.p)+unit; $('tMinAt').textContent = 'klo '+hm(s.mn.t);
+    $('tAvg').innerHTML = fmt(s.avg)+unit;
+    $('tMax').innerHTML = fmt(s.mx.p)+unit; $('tMaxAt').textContent = 'klo '+hm(s.mx.t);
+  }
+  day($('today'),'Tänään',td,now,cur,'Tämän päivän hintoja ei saatu.');
+  const o = hk(now), mins = +o.hour*60 + +o.minute;
+  const wait = mins < 14*60+15
+    ? 'Huomisen hinnat julkaistaan noin klo 14.15. Sivu päivittyy itsestään.'
+    : 'Huomisen hinnat eivät ole vielä saatavilla. Tarkistetaan muutaman minuutin välein.';
+  day($('tomorrow'),'Huomenna',tm,now,null,wait, Date.parse(tomKey+'T12:00:00Z'));
+}
+
+function day(el,title,a,now,cur,emptyMsg,refT){
+  const name = dayName(a[0]?.t ?? refT ?? now);
+  let h = `<div class="dayhead"><h2>${title} <span style="color:var(--mute);font-weight:500">${esc(name)}</span></h2>`;
+  if(a.length){
+    const s = stats(a);
+    h += `<div class="stats"><span>Halvin <b>${fmt(s.mn.p)}</b> klo ${hm(s.mn.t)}</span><span>Keskihinta <b>${fmt(s.avg)}</b></span><span>Kallein <b>${fmt(s.mx.p)}</b> klo ${hm(s.mx.t)}</span></div></div>`;
+    h += `<div class="chart"><svg role="img" aria-label="${esc(title)}: hinnat pylväinä"></svg><div class="tip"></div></div>`;
+    h += `<details><summary>Näytä hinnat listana</summary><div class="grid">${a.map(x=>
+      `<div class="${x===cur?'cur':x.e<=now?'past':''}"><span>${hm(x.t)}</span><span>${fmt(x.p)}</span></div>`).join('')}</div></details>`;
+  } else h += `</div><div class="empty">${esc(emptyMsg)}</div>`;
+  const open = el.querySelector('details')?.open;
+  el.innerHTML = h;
+  if(open) el.querySelector('details').open = true;
+  if(a.length) chart(el.querySelector('.chart'),a,now,cur);
+}
+
+const charts = new Map();
+function chart(box,a,now,cur){
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip');
+  const draw = () => {
+    const W = svg.clientWidth, H = svg.clientHeight; if(!W) return;
+    const L = 40, R = 4, T = 8, B = 24, w = W-L-R, hh = H-T-B;
+    let lo = Math.min(0,...a.map(x=>x.p)), hi = Math.max(...a.map(x=>x.p));
+    const st = niceStep((hi-lo)/4 || 1); hi = Math.ceil(hi/st)*st || st; lo = Math.floor(lo/st)*st;
+    const y = v => T + (hi-v)/(hi-lo)*hh, bw = w/a.length, gap = bw>6 ? Math.max(1,bw*.18) : bw>3 ? 1 : 0;
+    let g = '';
+    for(let v=lo; v<=hi+1e-9; v+=st){
+      g += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" ${Math.abs(v)<1e-9?'stroke-width="1.5" stroke="var(--mute)"':''}/>`;
+      g += `<text x="${L-8}" y="${y(v)+4}" text-anchor="end">${+v.toFixed(2)}</text>`;
+    }
+    a.forEach((x,i)=>{
+      const y0 = y(Math.max(0,x.p)), y1 = y(Math.min(0,x.p));
+      const fill = x===cur ? 'var(--acc)' : x.e<=now ? 'var(--past)' : x.p<0 ? 'var(--neg)' : 'var(--bar)';
+      g += `<rect x="${L+i*bw+gap/2}" y="${y0}" width="${Math.max(1,bw-gap)}" height="${Math.max(1,y1-y0)}" fill="${fill}" rx="${bw>8?2:0}"/>`;
+    });
+    // hour labels every 3 h (or 6 h on narrow screens)
+    const every = W<520 ? 6 : 3;
+    a.forEach((x,i)=>{const o=hk(x.t); if(o.minute==='00' && +o.hour%every===0)
+      g += `<text x="${L+i*bw}" y="${H-6}" text-anchor="start">${o.hour}</text>`});
+    if(cur){const i=a.indexOf(cur); g += `<line x1="${L+(i+.5)*bw}" x2="${L+(i+.5)*bw}" y1="${T}" y2="${T+hh}" stroke="var(--acc)" stroke-dasharray="3 3"/>`}
+    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    svg.innerHTML = g;
+    svg.onpointermove = e => {
+      const r = svg.getBoundingClientRect(), i = Math.floor((e.clientX-r.left-L)/bw);
+      const x = a[i]; if(!x){tip.style.opacity=0;return}
+      tip.textContent = `${hm(x.t)}–${hm(x.e)}  ${fmt(x.p)} c/kWh`;
+      tip.style.left = Math.min(Math.max(L+(i+.5)*bw, 90), W-90)+'px';
+      tip.style.top = Math.max(y(Math.max(0,x.p))-8, 30)+'px';
+      tip.style.opacity = 1;
+    };
+    svg.onpointerleave = () => tip.style.opacity = 0;
+  };
+  charts.get(box.parentNode)?.disconnect();
+  const ro = new ResizeObserver(draw); ro.observe(svg); charts.set(box.parentNode,ro);
+}
+function niceStep(x){const p=10**Math.floor(Math.log10(x)), n=x/p; return (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*p}
+
+function setRes(r){
+  res = r; try{localStorage.setItem('res',r)}catch(e){}
+  $('r15').setAttribute('aria-pressed',r===15); $('r60').setAttribute('aria-pressed',r===60);
+  render();
+}
+$('r15').onclick = () => setRes(15);
+$('r60').onclick = () => setRes(60);
+$('r15').setAttribute('aria-pressed',res===15); $('r60').setAttribute('aria-pressed',res===60);
+
+// Every 30 s: move the "now" marker; refetch on a new day, and after 14.10 every 5 min until tomorrow's prices exist
+let lastSlot = '';
+setInterval(()=>{
+  const now = Date.now(), d = dayKey(now), o = hk(now), mins = +o.hour*60 + +o.minute;
+  const tomKey = dayKey(Date.parse(d+'T12:00:00Z')+864e5);
+  const haveTom = raw.some(x=>dayKey(x.t)===tomKey);
+  if(d!==lastDay){ lastDay = d; load(); return }
+  if((!haveTom && mins>=14*60+10 && now-lastFetch>5*6e4) || (!raw.length && now-lastFetch>6e4)){ load(); return }
+  const slot = o.hour+o.minute.slice(0,1)+Math.floor(+o.minute/15);
+  if(slot!==lastSlot){ lastSlot = slot; render() }
+},30000);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden && Date.now()-lastFetch>10*6e4) load() });
+
+load();
+}
+</script>
+</body>
+</html>
