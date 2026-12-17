@@ -33,6 +33,13 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .mid{font-size:30px;font-weight:600;line-height:1.1;margin:8px 0 4px;font-variant-numeric:tabular-nums}
 .mid small{font-size:.5em}
 .hero .big{color:var(--acc)}
+.qs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px}
+.q{border:1px solid var(--line);border-radius:10px;padding:6px 8px;font-variant-numeric:tabular-nums;line-height:1.3}
+.q span{display:block;font-size:13px;color:var(--mute)}
+.q b{font-size:17px;font-weight:600}
+.q.past{opacity:.55}
+.q.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.q.on span{color:#fff}
 .day{background:var(--card);border-radius:16px;padding:20px;margin-bottom:16px}
 .dayhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 20px;align-items:baseline;margin-bottom:12px}
 .stats{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
@@ -71,7 +78,7 @@ footer a{color:inherit}
 <div id="err" class="err" hidden></div>
 
 <section class="now" aria-label="Hinta nyt">
-  <div class="tile hero"><p id="nowLabel">Hinta nyt</p><div class="big" id="nowPrice">–</div><p id="nowNext">Ladataan hintoja…</p></div>
+  <div class="tile hero"><p id="nowLabel">Hinta nyt</p><div class="big" id="nowPrice">–</div><p id="nowNext">Ladataan hintoja…</p><div class="qs" id="qs" aria-label="Kuluvan tunnin vartit"></div></div>
   <div class="tile"><p>Tänään halvin</p><div class="mid" id="tMin">–</div><p id="tMinAt"></p></div>
   <div class="tile"><p>Tänään keskihinta</p><div class="mid" id="tAvg">–</div><p>koko vuorokausi</p></div>
   <div class="tile"><p>Tänään kallein</p><div class="mid" id="tMax">–</div><p id="tMaxAt"></p></div>
@@ -156,11 +163,16 @@ function render(){
   const byDay = d => all.filter(x=>dayKey(x.t)===d);
   const td = byDay(today), tm = byDay(tomKey);
   const cur = all.find(x=>x.t<=now && now<x.e);
-  const next = cur && all.find(x=>x.t===cur.e);
+  // Current hour: its average price, and below it each quarter of the hour
+  const h0 = Math.floor(now/36e5)*36e5;
+  const qs = raw.filter(x=>x.t>=h0 && x.t<h0+36e5);
+  const hourP = qs.length ? qs.reduce((s,x)=>s+x.p,0)/qs.length : null;
 
-  $('nowLabel').textContent = cur ? `Hinta nyt ${hm(cur.t)}–${hm(cur.e)}` : 'Hinta nyt';
-  $('nowPrice').innerHTML = cur ? fmt(cur.p)+unit : '–';
-  $('nowNext').textContent = !raw.length ? 'Ladataan hintoja…' : next ? `Seuraava ${hm(next.t)}: ${fmt(next.p)} c/kWh` : '';
+  $('nowLabel').textContent = `Kuluva tunti ${hm(h0)}–${hm(h0+36e5)}`;
+  $('nowPrice').innerHTML = hourP!=null ? fmt(hourP)+unit : '–';
+  $('nowNext').textContent = !raw.length ? 'Ladataan hintoja…' : qs.length>1 ? 'Tunnin keskihinta, alla vartit' : '';
+  $('qs').innerHTML = qs.length>1 ? qs.map((x,i)=>{const e=qs[i+1]?.t ?? h0+36e5, on=x.t<=now&&now<e;
+    return `<div class="q ${on?'on':e<=now?'past':''}"${on?' aria-current="true"':''}><span>${hm(x.t)}</span><b>${fmt(x.p)}</b></div>`}).join('') : '';
   if(td.length){
     const s = stats(td);
     $('tMin').innerHTML = fmt(s.mn.p)+unit; $('tMinAt').textContent = 'klo '+hm(s.mn.t);
