@@ -20,9 +20,13 @@ for (const [url, parse] of sources) {
 }
 if (!prices) throw lastErr;
 
-const body = JSON.stringify({ source, prices });
-let old = '';
-try { old = JSON.stringify((({ source, prices }) => ({ source, prices }))(JSON.parse(await readFile('data.json', 'utf8')))); } catch {}
-if (old === body) { console.log('No change'); process.exit(0); }
+// The API returns a rolling 48 h window, so merge with earlier data to keep today's early hours, and drop anything older than 2 days.
+let prev = [];
+try { prev = JSON.parse(await readFile('data.json', 'utf8')).prices || []; } catch {}
+const keepFrom = new Date(Date.now() - 2 * 864e5).toISOString();
+const merged = new Map([...prev, ...prices].filter(x => x.t >= keepFrom).map(x => [new Date(x.t).toISOString(), x.p]));
+prices = [...merged].sort((a, b) => a[0].localeCompare(b[0])).map(([t, p]) => ({ t, p }));
+
+if (JSON.stringify(prev) === JSON.stringify(prices)) { console.log('No change'); process.exit(0); }
 await writeFile('data.json', JSON.stringify({ updated: new Date().toISOString(), source, prices }) + '\n');
 console.log(`Wrote ${prices.length} prices from ${source}`);
