@@ -33,7 +33,7 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .mid{font-size:30px;font-weight:600;line-height:1.1;margin:8px 0 4px;font-variant-numeric:tabular-nums}
 .mid small{font-size:.5em}
 .hero .big{color:var(--acc)}
-.qs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:6px;margin-top:12px}
 .q{border:1px solid var(--line);border-radius:10px;padding:6px 8px;font-variant-numeric:tabular-nums;line-height:1.3}
 .q span{display:block;font-size:13px;color:var(--mute)}
 .q b{font-size:17px;font-weight:600}
@@ -150,6 +150,19 @@ function slots(){
   return [...m].map(([t,a])=>({t,e:t+36e5,p:a.reduce((s,v)=>s+v,0)/a.length}));
 }
 
+// Helsinki midnight of a YYYY-MM-DD day as epoch ms (UTC+2 or +3)
+function midnight(key){
+  const base = Date.parse(key+'T00:00:00Z');
+  return [2,3].map(k=>base-k*36e5).find(t=>dayKey(t)===key && hk(t).hour==='00');
+}
+// True only when slots cover the whole day from 00.00 to 24.00 with no gaps
+function fullDay(a,key){
+  if(!a.length) return false;
+  const s = midnight(key), e = midnight(dayKey(s+30*36e5));
+  if(a[0].t!==s || a[a.length-1].e!==e) return false;
+  return a.every((x,i)=>i===0 || a[i-1].e===x.t);
+}
+
 function stats(a){
   let mn=a[0],mx=a[0],s=0;
   for(const x of a){if(x.p<mn.p)mn=x;if(x.p>mx.p)mx=x;s+=x.p}
@@ -161,7 +174,10 @@ function render(){
   const tomKey = dayKey(Date.parse(today+'T12:00:00Z')+864e5);
   const all = slots();
   const byDay = d => all.filter(x=>dayKey(x.t)===d);
-  const td = byDay(today), tm = byDay(tomKey);
+  const td = byDay(today), tmAll = byDay(tomKey), tm = fullDay(tmAll,tomKey) ? tmAll : [];
+  // Shared y-scale for today and tomorrow so the price levels are directly comparable
+  const both = [...td,...tm].map(x=>x.p);
+  const scale = both.length ? {lo:Math.min(0,...both), hi:Math.max(...both)} : null;
   const cur = all.find(x=>x.t<=now && now<x.e);
   // Current hour: its average price, and below it each quarter of the hour
   const h0 = Math.floor(now/36e5)*36e5;
@@ -179,15 +195,15 @@ function render(){
     $('tAvg').innerHTML = fmt(s.avg)+unit;
     $('tMax').innerHTML = fmt(s.mx.p)+unit; $('tMaxAt').textContent = 'klo '+hm(s.mx.t);
   }
-  day($('today'),'Tänään',td,now,cur,'Tämän päivän hintoja ei saatu.');
+  day($('today'),'Tänään',td,now,cur,'Tämän päivän hintoja ei saatu.',null,scale);
   const o = hk(now), mins = +o.hour*60 + +o.minute;
   const wait = mins < 14*60+15
     ? 'Huomisen hinnat julkaistaan noin klo 14.15. Sivu päivittyy itsestään.'
     : 'Huomisen hinnat eivät ole vielä saatavilla. Tarkistetaan muutaman minuutin välein.';
-  day($('tomorrow'),'Huomenna',tm,now,null,wait, Date.parse(tomKey+'T12:00:00Z'));
+  day($('tomorrow'),'Huomenna',tm,now,null,wait, Date.parse(tomKey+'T12:00:00Z'),scale);
 }
 
-function day(el,title,a,now,cur,emptyMsg,refT){
+function day(el,title,a,now,cur,emptyMsg,refT,scale){
   const name = dayName(a[0]?.t ?? refT ?? now);
   let h = `<div class="dayhead"><h2>${title} <span style="color:var(--mute);font-weight:500">${esc(name)}</span></h2>`;
   if(a.length){
@@ -200,16 +216,16 @@ function day(el,title,a,now,cur,emptyMsg,refT){
   const open = el.querySelector('details')?.open;
   el.innerHTML = h;
   if(open) el.querySelector('details').open = true;
-  if(a.length) chart(el.querySelector('.chart'),a,now,cur);
+  if(a.length) chart(el.querySelector('.chart'),a,now,cur,scale);
 }
 
 const charts = new Map();
-function chart(box,a,now,cur){
+function chart(box,a,now,cur,scale){
   const svg = box.querySelector('svg'), tip = box.querySelector('.tip');
   const draw = () => {
     const W = svg.clientWidth, H = svg.clientHeight; if(!W) return;
     const L = 40, R = 4, T = 8, B = 24, w = W-L-R, hh = H-T-B;
-    let lo = Math.min(0,...a.map(x=>x.p)), hi = Math.max(...a.map(x=>x.p));
+    let lo = scale ? scale.lo : Math.min(0,...a.map(x=>x.p)), hi = scale ? scale.hi : Math.max(...a.map(x=>x.p));
     const st = niceStep((hi-lo)/4 || 1); hi = Math.ceil(hi/st)*st || st; lo = Math.floor(lo/st)*st;
     const y = v => T + (hi-v)/(hi-lo)*hh, bw = w/a.length, gap = bw>6 ? Math.max(1,bw*.18) : bw>3 ? 1 : 0;
     let g = '';
@@ -258,7 +274,7 @@ let lastSlot = '';
 setInterval(()=>{
   const now = Date.now(), d = dayKey(now), o = hk(now), mins = +o.hour*60 + +o.minute;
   const tomKey = dayKey(Date.parse(d+'T12:00:00Z')+864e5);
-  const haveTom = raw.some(x=>dayKey(x.t)===tomKey);
+  const haveTom = fullDay(slots().filter(x=>dayKey(x.t)===tomKey),tomKey);
   if(d!==lastDay){ lastDay = d; load(); return }
   if((!haveTom && mins>=14*60+10 && now-lastFetch>5*6e4) || (!raw.length && now-lastFetch>6e4)){ load(); return }
   const slot = o.hour+o.minute.slice(0,1)+Math.floor(+o.minute/15);
